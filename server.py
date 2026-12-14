@@ -1,25 +1,22 @@
-"""VoxDesk lesson 6 — local demo with fictional orders only."""
+"""VoxDesk conversation logic and local FastAPI launcher."""
 from pathlib import Path
 import json
 import re
 import os
 import sys
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 from llm import generate, MODEL, LANGUAGES
 
 import database
+import guests
+
 from latency import timed
 @timed("routing")
 def route(*args):
     return generate(*args)
+read_guest = timed("database")(guests.lookup)
 read_order = timed("database")(database.lookup)
-KEY = ""
-
-def load_key(path=Path(__file__).with_name(".env")):
-    from dotenv import dotenv_values
-    return (os.getenv("GROQ_API_KEY") or dotenv_values(path).get("GROQ_API_KEY") or "").strip()
-
 FACTS = {
     "missing": ["What is your four-digit order number?", "कृपया चार अंकों का ऑर्डर नंबर बताइए।", "Apna 4-digit order number bataiye."],
     "unknown": ["I couldn't find that order.", "यह ऑर्डर नहीं मिला। कृपया नंबर जाँच लें।", "Ye order nahi mila. Number dobara check karenge?"],
@@ -40,7 +37,7 @@ def direct_lookup(message):
         r"order(?:\s+number)?\s*#?\s*[0-9]{4}[.?!]?", message.strip(), re.I))
 
 def answer(message, key, previous=None, language="auto", last_language="en",
-           token=None, detail="", fast=False):
+           token=None, detail="", fast=False, guest=None):
     numbers = [str(int(n)).zfill(len(n)) for n in re.findall(r"\d+",message)]
     active = previous
     if numbers:
@@ -65,7 +62,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
 
     if key and token:
         with lock:
-            proposal=pending.pop(token,None)
+            proposal=pending.pop((guest,token),None)
         if not proposal or proposal[0]<time.monotonic():
             active=previous
             return result(t("Request expired. Ask again.","समय समाप्त। फिर पूछें।","Request expire ho gayi. Phir poochiye."))
@@ -76,7 +73,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
         if decision in ("yes","confirm","yes confirm","haan","han","हाँ","हां","हाँ कर दो","haan kardo","haan kar do"):
             if action!="cancel_order" and not detail:
                 return result(t("Details missing. Ask again.","जानकारी अधूरी है। फिर पूछें।","Details missing hain. Phir poochiye."))
-            saved=database.apply(action,active,version,detail)
+            saved=(guests.apply(action,active,version,detail,guest) if guest else database.apply(action,active,version,detail))
             if not saved:
                 return result(t("Order changed. Check it again.","ऑर्डर बदल गया है। फिर जाँचें।","Order badal gaya. Phir check karein."))
             if action=="create_ticket":
@@ -85,7 +82,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
                 return result(t(f"Order {active} cancelled.",f"ऑर्डर {active} रद्द हो गया।",f"Order {active} cancel ho gaya."))
             return result(t(f"Address for {active} updated to ",f"ऑर्डर {active} का नया पता है ",f"Order {active} ka naya address hai ")+detail)
         # Any other turn discards the pending request.
-        return answer(message,key,previous,language,last_language)
+        return answer(message,key,previous,language,last_language,guest=guest)
 
     opening=""
     if direct:
@@ -119,7 +116,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
             return result(text,sources=sources)
         except (RuntimeError,ValueError,KeyError,TypeError,IndexError,OSError,ImportError,database.sqlite3.Error):
             return result(t("Policy search unavailable. Please try again.","नीति खोज अभी उपलब्ध नहीं है।","Policy search abhi available nahi hai."),sources=[])
-    row=read_order(active)
+    row=read_guest(active,guest) if guest else read_order(active)
     if not row:
         active=None
     if action=="help_customer":
@@ -155,81 +152,20 @@ def answer(message, key, previous=None, language="auto", last_language="en",
         for k in list(pending):
             if pending[k][0]<now:
                 del pending[k]
-        pending[token]=(now+300,action,active,row["version"],lang)
+        pending[guest,token]=(now+300,action,active,row["version"],lang)
     return result(prompt,token=token,action=action)
 
-class Handler(BaseHTTPRequestHandler):
-    def send_body(self, body, mime):
-        self.send_response(200)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        if self.path in ("/livekit.js","/call.js"):
-            return self.send_body(Path(__file__).with_name(self.path[1:]).read_bytes(),"application/javascript")
-        if self.path == "/mode":
-            return self.send_body((MODEL if KEY else "Local demo").encode(), "text/plain")
-        if self.path != "/":
-            return self.send_error(404)
-        self.send_body(Path(__file__).with_name("index.html").read_bytes(), "text/html")
-
-    def do_POST(self):
-        if self.path not in ("/chat","/call"):
-            return self.send_error(404)
-        if self.headers.get_content_type() != "application/json" or self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-            return self.send_error(403)
-        try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4096:
-                raise ValueError
-            data = json.loads(self.rfile.read(size))
-            message = data.get("message","call" if self.path=="/call" else "")
-            previous = data.get("order")
-            language = data.get("language", "auto")
-            last = data.get("lastLanguage", "en")
-            if language not in LANGUAGES + ["auto"] or last not in LANGUAGES:
-                raise ValueError
-            token=data.get("token")
-            detail=data.get("detail","")
-            if token is not None and (not isinstance(token,str) or len(token)>80):
-                raise ValueError
-            if not isinstance(detail,str) or len(detail)>200:
-                raise ValueError
-            if previous is not None and (not isinstance(previous,str) or not re.fullmatch(r"[0-9]{4}",previous)):
-                raise ValueError
-            if not isinstance(message, str) or len(message) > 300 or not message.strip():
-                raise ValueError
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return self.send_error(400)
-        if self.path=="/call":
-            if not KEY or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}":
-                return self.send_error(403)
-            try:
-                import voice
-                session=voice.connect(answer,KEY,previous,language,last,"hi" if data.get("locale")=="hi-IN" else "en", data.get("fast",True) is True)
-                return self.send_body(json.dumps(session).encode(),"application/json")
-            except Exception as exc:
-                print("Call setup:",type(exc).__name__,str(exc)[:80],flush=True)
-                return self.send_error(503)
-        self.send_body(json.dumps(answer(message, KEY, previous, language, last, token, detail.strip())).encode(), "application/json")
 
 if __name__ == "__main__":
-    database.initialize()
+    import uvicorn
+    from backend.main import create_app
+    from backend.config import Settings
     ai = "--ai" in sys.argv
+    settings = Settings.load() if ai else Settings()
+    if ai and not settings.groq:
+        sys.exit("Set GROQ_API_KEY in the VoxDesk .env file and relaunch.")
     port = 8766 if ai else 8765
-    if ai:
-        import voice
-        import signal
-        signal.signal(signal.SIGTERM,lambda *args:sys.exit(0))
-        KEY = load_key()
-        if not KEY:
-            sys.exit("Set GROQ_API_KEY in the VoxDesk .env file and relaunch.")
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        url = f"http://127.0.0.1:{port}"
-        print("Open", url)
-        if ai and "--headless" not in sys.argv:
-            import webbrowser
-            webbrowser.open(url)
-        server.serve_forever()
+    if ai and "--headless" not in sys.argv:
+        import webbrowser, threading
+        threading.Timer(3,webbrowser.open,args=[f"http://127.0.0.1:{port}"]).start()
+    uvicorn.run(create_app(settings,answer),host="127.0.0.1",port=port)

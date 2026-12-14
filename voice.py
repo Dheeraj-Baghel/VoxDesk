@@ -1,4 +1,4 @@
-"""Local LiveKit rooms. One agent participant per browser call."""
+"""Local or cloud LiveKit rooms. One agent participant per browser call."""
 import asyncio
 import atexit
 import json
@@ -22,22 +22,19 @@ from groq import AsyncGroq
 
 URL = "ws://127.0.0.1:7880"
 SECRET = secrets.token_hex(32)
-loop = asyncio.new_event_loop()
 startup = threading.Lock()
 process = None
 calls = set()
 
-def jwt(room, identity):
-    return (api.AccessToken("voxdesk", SECRET).with_identity(identity)
+def jwt(room, identity, cfg):
+    return (api.AccessToken(cfg.key or "voxdesk", cfg.secret or SECRET).with_identity(identity)
             .with_ttl(timedelta(minutes=5))
             .with_grants(api.VideoGrants(room_join=True,room=room)).to_jwt())
 
-def connect(answer, key, order, language, last, locale, fast=True):
+def start_local(cfg):
     global process
     with startup:
-        if not loop.is_running():
-            threading.Thread(target=loop.run_forever,daemon=True).start()
-        if process is None or process.poll() is not None:
+        if cfg.transport=="local" and (process is None or process.poll() is not None):
             binary = shutil.which("livekit-server") or "/opt/homebrew/bin/livekit-server"
             config = {"logging":{"level":"warn"},"bind_addresses":["127.0.0.1"],"keys":{"voxdesk":SECRET},
                       "rtc":{"node_ip":"127.0.0.1","use_external_ip":False,
@@ -48,12 +45,22 @@ def connect(answer, key, order, language, last, locale, fast=True):
             time.sleep(.6)
             if process.poll() is not None:
                 raise RuntimeError("LiveKit server unavailable")
-    future=asyncio.run_coroutine_threadsafe(join(answer,key,order,language,last,locale,fast),loop)
-    try:
-        return future.result(timeout=16)
-    except Exception:
-        future.cancel()
-        raise
+
+async def connect(answer, cfg, order, language, last, locale, fast=True):
+    if cfg.transport=="local":
+        await asyncio.to_thread(start_local,cfg)
+    return await asyncio.wait_for(join(answer,cfg,order,language,last,locale,fast),16)
+
+async def shutdown():
+    global process
+    tasks=list(calls)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks,return_exceptions=True)
+    if process and process.poll() is None:
+        process.terminate()
+        await asyncio.to_thread(process.wait,5)
+    process=None
 
 def synthesize(text,lang):
     # No shell interpolation. Temporary PCM file is deleted after each reply.
@@ -65,9 +72,10 @@ def synthesize(text,lang):
         with wave.open(str(path)) as wav:
             return wav.readframes(wav.getnframes())
 
-async def join(answer,key,order,language,last,locale,fast):
+async def join(answer,cfg,order,language,last,locale,fast):
     if len(calls)>=4:
         raise RuntimeError("Too many calls")
+    key=cfg.groq
     name="vox-"+secrets.token_hex(12)
     room=rtc.Room()
     ended=asyncio.Event()
@@ -104,7 +112,11 @@ async def join(answer,key,order,language,last,locale,fast):
             state.update(order=result["order"],last=result["language"],pending=bool(result.get("token")))
             await send(result=result,status="Preparing audio…")
             stage=time.perf_counter()
-            pcm=await asyncio.to_thread(synthesize,result["reply"],state["last"])
+            if cfg.sarvam:
+                from backend.sarvam import speak
+                pcm=await speak(result["reply"],state["last"],cfg.sarvam)
+            else:
+                pcm=await asyncio.to_thread(synthesize,result["reply"],state["last"])
             metrics["synthesis"]=round((time.perf_counter()-stage)*1000)
             if not pcm:
                 raise ValueError("Empty speech")
@@ -169,7 +181,7 @@ async def join(answer,key,order,language,last,locale,fast):
 
     async def cleanup():
         try:
-            await asyncio.wait_for(ended.wait(),timeout=1200)
+            await asyncio.wait_for(ended.wait(),timeout=180 if cfg.sarvam or cfg.transport=="cloud" else 1200)
         except asyncio.TimeoutError:
             pass
         finally:
@@ -180,15 +192,17 @@ async def join(answer,key,order,language,last,locale,fast):
             await room.disconnect()
             await source.aclose()
 
-    await room.connect(URL,jwt(name,"agent"))
     try:
+        await room.connect(cfg.url or URL,jwt(name,"agent",cfg))
         track=rtc.LocalAudioTrack.create_audio_track("VoxDesk",source)
         await room.local_participant.publish_track(track,rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
     except BaseException:
+        await client.close()
+        await source.aclose()
         await room.disconnect()
         raise
     task=asyncio.create_task(cleanup())
     calls.add(task)
     task.add_done_callback(calls.discard)
-    loop.call_later(35,lambda: ended.set() if not participants else None)
-    return {"url":URL,"token":jwt(name,"caller")}
+    asyncio.get_running_loop().call_later(35,lambda: ended.set() if not participants else None)
+    return {"url":cfg.url or URL,"token":jwt(name,"caller",cfg)}
