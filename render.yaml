@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: voxdesk-dheeraj
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feature/fastapi-cloud-voice
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/mode
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false

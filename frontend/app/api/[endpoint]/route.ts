@@ -9,10 +9,15 @@ async function proxy(req: Request, { params }: Context) {
   )
     return new Response(null, { status: 404 });
   const host = req.headers.get("host");
+  const cloudHost = process.env.RENDER_EXTERNAL_HOSTNAME;
+  const allowed = cloudHost
+    ? host === cloudHost
+    : ["127.0.0.1:3000", "localhost:3000", "127.0.0.1:3100", "localhost:3100"].includes(host || "");
+  const origin = (cloudHost ? "https://" : "http://") + host;
   if (
-    !["127.0.0.1:3000", "localhost:3000", "127.0.0.1:3100", "localhost:3100"].includes(host || "") ||
+    !allowed ||
     (post &&
-      (req.headers.get("origin") !== "http://" + host ||
+      (req.headers.get("origin") !== origin ||
         !req.headers.get("content-type")?.startsWith("application/json")))
   )
     return new Response(null, { status: 403 });
@@ -44,7 +49,7 @@ async function proxy(req: Request, { params }: Context) {
       headers: {
         "Content-Type": post ? "application/json" : "text/plain",
         ...(session?.startsWith("voxdesk_guest=")
-          ? { "Set-Cookie": session }
+          ? { "Set-Cookie": cloudHost ? session + "; Secure" : session }
           : {}),
         "Cache-Control": "no-store",
       },

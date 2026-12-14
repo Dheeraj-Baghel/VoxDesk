@@ -19,3 +19,16 @@
 !call.js
 !livekit.js
 !LIVEKIT-LICENSE
+!cloud.sh
+!frontend/
+frontend/**
+!frontend/app/
+!frontend/app/**
+!frontend/package*.json
+!frontend/*.mjs
+!frontend/tsconfig.json
+!frontend/next-env.d.ts
+**/.env*
+**/__pycache__
+**/node_modules
+**/.next

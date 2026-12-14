@@ -1,7 +1,9 @@
 name: voxdesk
 services:
   backend:
-    build: .
+    build:
+      context: .
+      target: backend
     init: true
     environment:
       VOXDESK_CONTAINER: "1"
