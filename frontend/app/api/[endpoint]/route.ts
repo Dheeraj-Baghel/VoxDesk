@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-const backend = "http://127.0.0.1:8766";
+const backend = process.env.BACKEND_URL || "http://127.0.0.1:8766";
 type Context = { params: Promise<{ endpoint: string }> };
 async function proxy(req: Request, { params }: Context) {
   const { endpoint } = await params;
@@ -10,7 +10,7 @@ async function proxy(req: Request, { params }: Context) {
     return new Response(null, { status: 404 });
   const host = req.headers.get("host");
   if (
-    !["127.0.0.1:3000", "localhost:3000"].includes(host || "") ||
+    !["127.0.0.1:3000", "localhost:3000", "127.0.0.1:3100", "localhost:3100"].includes(host || "") ||
     (post &&
       (req.headers.get("origin") !== "http://" + host ||
         !req.headers.get("content-type")?.startsWith("application/json")))

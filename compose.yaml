@@ -1,0 +1,24 @@
+name: voxdesk
+services:
+  backend:
+    build: .
+    init: true
+    environment:
+      VOXDESK_CONTAINER: "1"
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY in .env}
+      LIVEKIT_URL: ${LIVEKIT_URL:?Set LIVEKIT_URL in .env}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY in .env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET in .env}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:?Set SARVAM_API_KEY in .env}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+  frontend:
+    build: ./frontend
+    init: true
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8766
+      VOXDESK_CONTAINER: "1"
+    ports:
+      - "127.0.0.1:3100:3000"

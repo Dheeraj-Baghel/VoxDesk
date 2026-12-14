@@ -1,0 +1,8 @@
+**
+!app/
+!app/**
+!package.json
+!package-lock.json
+!postcss.config.mjs
+!next.config.mjs
+!tsconfig.json

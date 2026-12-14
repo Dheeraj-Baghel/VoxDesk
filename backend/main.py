@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from backend.config import ROOT, Settings
+import os
 import database
 import guests
 from functools import partial
@@ -30,12 +31,13 @@ def create_app(settings=None, handler=None):
         from server import answer
         handler = answer
 
+    if cfg.groq:
+        import voice  # Register plugins before TestClient or the ASGI lifespan starts.
+
     @asynccontextmanager
     async def lifespan(app):
         database.configure(cfg.database_url)
         guests.initialize()
-        if cfg.groq:
-            import voice  # register LiveKit plugins on the main thread
         try:
             yield
         finally:
@@ -45,12 +47,16 @@ def create_app(settings=None, handler=None):
 
     app = FastAPI(title="VoxDesk API",version="1.0.0",lifespan=lifespan)
 
+    hosts={"127.0.0.1:8766","localhost:8766","127.0.0.1:8765","localhost:8765"}
+    if os.getenv("VOXDESK_CONTAINER")=="1":
+        hosts.add("backend:8766")
+
     @app.middleware("http")
     async def protect(request: Request, call_next):
         if request.method=="POST":
             host=request.headers.get("host","")
             origin=request.headers.get("origin")
-            if host not in {"127.0.0.1:8766","localhost:8766","127.0.0.1:8765","localhost:8765"} or (
+            if host not in hosts or (
                 (origin or request.url.path=="/call") and origin!="http://"+host):
                 return JSONResponse({"detail":"Invalid request origin"},status_code=403)
             size=request.headers.get("content-length","")

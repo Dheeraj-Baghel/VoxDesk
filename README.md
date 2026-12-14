@@ -2,7 +2,11 @@
 
 A multilingual voice assistant for a fictional online store. Ask about an order, interrupt a spoken reply, or check a return policy and expand the supporting passage. The demo supports English, Hindi and Hinglish.
 
-## How it works
+## Docker demo
+
+With Docker running, the root `.env` configured and Supabase migrated, run `docker compose up -d --build --wait` and open [VoxDesk](http://127.0.0.1:3100). See [Docker setup](DOCKER.md) for provider settings and shutdown instructions. This version uses FastAPI, PostgreSQL, LiveKit Cloud and Sarvam.
+
+## How the original macOS demo works
 
 - The Next.js dashboard uses React, TypeScript and Tailwind CSS. A loopback API proxy connects to a Python backend.
 - LiveKit streams microphone audio over WebRTC. Silero detects speech boundaries. Groq Whisper transcribes each completed turn, and macOS generates spoken replies.
