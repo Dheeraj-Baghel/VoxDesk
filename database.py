@@ -1,9 +1,28 @@
-"""Local fictional data. One SQLite connection per operation."""
+"""Business storage router. SQLite remains available for offline development."""
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
 DB = Path(__file__).with_name("voxdesk.sqlite3")
+
+_store = None
+
+def configure(url):
+    global _store
+    if url:
+        from pg_store import Store
+        _store = Store(url)
+    else:
+        initialize()
+
+def shutdown():
+    global _store
+    if _store:
+        _store.pool.close()
+        _store=None
+
+def engine():
+    return "postgresql" if _store else "sqlite"
 
 @contextmanager
 def connection():
@@ -34,10 +53,14 @@ def initialize():
         """)
 
 def lookup(order_id):
+    if _store:
+        return _store.lookup(order_id)
     with connection() as db:
         return db.execute("SELECT * FROM orders WHERE id=? AND customer=1",(order_id,)).fetchone()
 
 def apply(action, order_id, version, detail):
+    if _store:
+        return _store.apply(action,order_id,version,detail)
     # Serialize writes and re-check eligibility inside the transaction.
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")

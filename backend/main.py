@@ -29,12 +29,13 @@ def create_app(settings=None, handler=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        database.initialize()
+        database.configure(cfg.database_url)
         if cfg.groq:
             import voice  # register LiveKit plugins on the main thread
         try:
             yield
         finally:
+            database.shutdown()
             if cfg.groq:
                 await voice.shutdown()
 
@@ -59,7 +60,7 @@ def create_app(settings=None, handler=None):
 
     @app.get("/health")
     def health():
-        return {"status":"ok","ai":bool(cfg.groq),"livekit":cfg.transport,"speech":cfg.speech}
+        return {"status":"ok","ai":bool(cfg.groq),"livekit":cfg.transport,"speech":cfg.speech,"database":database.engine()}
 
     @app.get("/mode",response_class=PlainTextResponse)
     def mode():

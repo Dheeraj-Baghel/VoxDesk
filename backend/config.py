@@ -14,12 +14,13 @@ class Settings:
     key: str = field(repr=False, default="")
     secret: str = field(repr=False, default="")
     sarvam: str = field(repr=False, default="")
+    database_url: str = field(repr=False, default="")
 
     @classmethod
     def load(cls):
         values = {**dotenv_values(ROOT / ".env"), **os.environ}
         return cls(*[(values.get(k) or "").strip() for k in (
-            "GROQ_API_KEY","LIVEKIT_URL","LIVEKIT_API_KEY","LIVEKIT_API_SECRET","SARVAM_API_KEY")])
+            "GROQ_API_KEY","LIVEKIT_URL","LIVEKIT_API_KEY","LIVEKIT_API_SECRET","SARVAM_API_KEY","DATABASE_URL")])
 
     @property
     def transport(self):
