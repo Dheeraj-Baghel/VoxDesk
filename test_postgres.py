@@ -32,6 +32,8 @@ class PostgresIntegration(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(migrate(source,url),{"customers":1,"orders":2,"tickets":1})
         with TestClient(create_app(Settings(database_url=url)),base_url="http://127.0.0.1:8766") as api:
+            from test_guests import exercise
+            exercise(self,create_app(Settings(groq="mock")))
             self.assertEqual(api.get("/health").json()["database"],"postgresql")
             self.assertIn("headphones",api.post("/chat",json={"message":"1042"}).json()["reply"])
             self.assertIsNone(database.apply("cancel_order","1042",0,""))

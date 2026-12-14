@@ -9,10 +9,13 @@ import sys
 from llm import generate, MODEL, LANGUAGES
 
 import database
+import guests
+
 from latency import timed
 @timed("routing")
 def route(*args):
     return generate(*args)
+read_guest = timed("database")(guests.lookup)
 read_order = timed("database")(database.lookup)
 FACTS = {
     "missing": ["What is your four-digit order number?", "कृपया चार अंकों का ऑर्डर नंबर बताइए।", "Apna 4-digit order number bataiye."],
@@ -34,7 +37,7 @@ def direct_lookup(message):
         r"order(?:\s+number)?\s*#?\s*[0-9]{4}[.?!]?", message.strip(), re.I))
 
 def answer(message, key, previous=None, language="auto", last_language="en",
-           token=None, detail="", fast=False):
+           token=None, detail="", fast=False, guest=None):
     numbers = [str(int(n)).zfill(len(n)) for n in re.findall(r"\d+",message)]
     active = previous
     if numbers:
@@ -59,7 +62,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
 
     if key and token:
         with lock:
-            proposal=pending.pop(token,None)
+            proposal=pending.pop((guest,token),None)
         if not proposal or proposal[0]<time.monotonic():
             active=previous
             return result(t("Request expired. Ask again.","समय समाप्त। फिर पूछें।","Request expire ho gayi. Phir poochiye."))
@@ -70,7 +73,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
         if decision in ("yes","confirm","yes confirm","haan","han","हाँ","हां","हाँ कर दो","haan kardo","haan kar do"):
             if action!="cancel_order" and not detail:
                 return result(t("Details missing. Ask again.","जानकारी अधूरी है। फिर पूछें।","Details missing hain. Phir poochiye."))
-            saved=database.apply(action,active,version,detail)
+            saved=(guests.apply(action,active,version,detail,guest) if guest else database.apply(action,active,version,detail))
             if not saved:
                 return result(t("Order changed. Check it again.","ऑर्डर बदल गया है। फिर जाँचें।","Order badal gaya. Phir check karein."))
             if action=="create_ticket":
@@ -79,7 +82,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
                 return result(t(f"Order {active} cancelled.",f"ऑर्डर {active} रद्द हो गया।",f"Order {active} cancel ho gaya."))
             return result(t(f"Address for {active} updated to ",f"ऑर्डर {active} का नया पता है ",f"Order {active} ka naya address hai ")+detail)
         # Any other turn discards the pending request.
-        return answer(message,key,previous,language,last_language)
+        return answer(message,key,previous,language,last_language,guest=guest)
 
     opening=""
     if direct:
@@ -113,7 +116,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
             return result(text,sources=sources)
         except (RuntimeError,ValueError,KeyError,TypeError,IndexError,OSError,ImportError,database.sqlite3.Error):
             return result(t("Policy search unavailable. Please try again.","नीति खोज अभी उपलब्ध नहीं है।","Policy search abhi available nahi hai."),sources=[])
-    row=read_order(active)
+    row=read_guest(active,guest) if guest else read_order(active)
     if not row:
         active=None
     if action=="help_customer":
@@ -149,7 +152,7 @@ def answer(message, key, previous=None, language="auto", last_language="en",
         for k in list(pending):
             if pending[k][0]<now:
                 del pending[k]
-        pending[token]=(now+300,action,active,row["version"],lang)
+        pending[guest,token]=(now+300,action,active,row["version"],lang)
     return result(prompt,token=token,action=action)
 
 

@@ -6,6 +6,9 @@ from fastapi.responses import FileResponse, PlainTextResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from backend.config import ROOT, Settings
 import database
+import guests
+from functools import partial
+from fastapi import Response, Depends
 from llm import MODEL
 
 class Session(BaseModel):
@@ -30,6 +33,7 @@ def create_app(settings=None, handler=None):
     @asynccontextmanager
     async def lifespan(app):
         database.configure(cfg.database_url)
+        guests.initialize()
         if cfg.groq:
             import voice  # register LiveKit plugins on the main thread
         try:
@@ -66,17 +70,28 @@ def create_app(settings=None, handler=None):
     def mode():
         return MODEL if cfg.groq else "Local demo"
 
+    def guest_id(request: Request,response: Response):
+        guest,raw=guests.resolve(request.cookies.get(guests.COOKIE),request.url.path=="/reset")
+        if raw:
+            response.set_cookie(guests.COOKIE,raw,max_age=guests.TTL,httponly=True,
+                                samesite="strict",secure=request.url.scheme=="https",path="/")
+        return guest
+
+    @app.post("/reset")
+    def reset(guest: str=Depends(guest_id)):
+        return {"reset":True}
+
     @app.post("/chat")
-    def chat(body: Message):
-        return handler(body.message,cfg.groq,body.order,body.language,body.lastLanguage,body.token,body.detail)
+    def chat(body: Message,guest: str=Depends(guest_id)):
+        return handler(body.message,cfg.groq,body.order,body.language,body.lastLanguage,body.token,body.detail,guest=guest)
 
     @app.post("/call")
-    async def call(body: Session):
+    async def call(body: Session,guest: str=Depends(guest_id)):
         if not cfg.groq or cfg.transport=="incomplete" or cfg.speech=="missing":
             raise HTTPException(503,"Check voice provider configuration")
         import voice
         try:
-            return await voice.connect(handler,cfg,body.order,body.language,body.lastLanguage,
+            return await voice.connect(partial(handler,guest=guest),cfg,body.order,body.language,body.lastLanguage,
                                  "hi" if body.locale=="hi-IN" else "en",body.fast)
         except Exception as exc:
             print("Voice setup failed:",type(exc).__name__,flush=True)

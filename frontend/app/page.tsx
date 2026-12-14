@@ -196,9 +196,33 @@ export default function Home() {
               }
             />
             {connected ? "Backend online" : "Checking backend"}
-            <span className="ml-3 hidden rounded-lg bg-[#f1efff] px-3 py-1.5 text-[#6241c9] sm:block">
-              Demo workspace
-            </span>
+            <button
+              disabled={locked}
+              className="pill"
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    "Reset your guest demo? This clears your chat, orders and tickets for this browser and restores the sample orders.",
+                  )
+                )
+                  return;
+                wait(true);
+                try {
+                  const response = await fetch("/api/reset", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: "{}",
+                  });
+                  if (!response.ok) throw Error();
+                  window.location.reload();
+                } catch {
+                  warn("Reset failed. Please try again.");
+                  wait(false);
+                }
+              }}
+            >
+              Reset demo
+            </button>
           </div>
         </div>
       </header>
@@ -509,8 +533,9 @@ export default function Home() {
           </aside>
         </div>
         <footer className="py-5 text-xs text-muted">
-          Use fictional data. Groq processes voice turns, messages and relevant
-          policy excerpts. Dictation uses your browser’s speech service.
+          Guest data lasts 24 hours in this browser. Use fictional data. Groq
+          processes voice turns, messages and relevant policy excerpts.
+          Dictation uses your browser’s speech service.
         </footer>
       </main>
     </>

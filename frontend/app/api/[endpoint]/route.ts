@@ -1,9 +1,12 @@
+import { cookies } from "next/headers";
 const backend = "http://127.0.0.1:8766";
 type Context = { params: Promise<{ endpoint: string }> };
 async function proxy(req: Request, { params }: Context) {
   const { endpoint } = await params;
   const post = req.method === "POST";
-  if (post ? !["chat", "call"].includes(endpoint) : endpoint !== "mode")
+  if (
+    post ? !["chat", "call", "reset"].includes(endpoint) : endpoint !== "mode"
+  )
     return new Response(null, { status: 404 });
   const host = req.headers.get("host");
   if (
@@ -17,10 +20,17 @@ async function proxy(req: Request, { params }: Context) {
   if (body && Buffer.byteLength(body) > 4096)
     return new Response(null, { status: 413 });
   try {
+    const guest = (await cookies()).get("voxdesk_guest")?.value;
     const upstream = await fetch(backend + "/" + endpoint, {
       method: req.method,
       body,
-      headers: { "Content-Type": "application/json", Origin: backend },
+      headers: {
+        "Content-Type": "application/json",
+        Origin: backend,
+        ...(guest && /^[a-zA-Z0-9_-]{43}$/.test(guest)
+          ? { Cookie: "voxdesk_guest=" + guest }
+          : {}),
+      },
       cache: "no-store",
       signal: AbortSignal.timeout(45000),
     });
@@ -29,9 +39,13 @@ async function proxy(req: Request, { params }: Context) {
         { error: "Backend request failed" },
         { status: upstream.status },
       );
+    const session = upstream.headers.get("set-cookie");
     return new Response(await upstream.text(), {
       headers: {
         "Content-Type": post ? "application/json" : "text/plain",
+        ...(session?.startsWith("voxdesk_guest=")
+          ? { "Set-Cookie": session }
+          : {}),
         "Cache-Control": "no-store",
       },
     });
