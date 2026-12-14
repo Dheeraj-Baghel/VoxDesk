@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoxDesk · Order support</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f3;color:#143833;font:16px/1.5 system-ui;margin:0}main{width:min(650px,94%);margin:6vh auto}header,form,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}strong{font-size:23px;letter-spacing:-1px}small{color:#496660}section{background:white;border:1px solid #dbe3de;border-radius:22px;padding:5%;margin:20px 0;box-shadow:0 12px 40px #1232}h1{letter-spacing:-1px;margin:0;font-size:27px}button,input{font:inherit;padding:10px 15px;border:1px solid #cbdad5;background:white;color:inherit;border-radius:12px}button{cursor:pointer}button:hover{border-color:#088676}button:disabled{opacity:.55}input{min-width:120px;flex:1}#log{height:34vh;overflow:auto;margin:16px 0;border-block:1px solid #edf1ee}p{background:#edf4f1;padding:12px 16px;border-radius:16px;width:fit-content;max-width:85%;overflow-wrap:anywhere}.you,form button{background:#10584d;color:white;margin-left:auto}nav{margin:14px 0;font-size:14px}label{font-size:14px}footer{font-size:13px;color:#496660}
+select{font:inherit;border:1px solid #cbdad5;border-radius:9px;padding:6px;background:white;color:inherit}details{margin:8px 0;padding:8px 12px;border-left:3px solid #358476;color:#285349;font-size:14px}summary{cursor:pointer;font-weight:600}#callbar{padding:14px 16px;background:#103d36;color:#fff;box-shadow:none;border:0;border-radius:14px;font-size:12px}#callbar button{font-size:15px;background:#c4f6dc;color:#103d36;font-weight:600;margin:0 8px 7px 0}#callstate{font-size:14px;letter-spacing:0}#callbar.busy button{background:#ffded4;color:#672519}main{margin:2vh auto}#log{height:28vh}.timingRow{display:grid;grid-template-columns:1.6fr 1fr 75px;align-items:center;gap:8px;font-size:13px;margin:4px 0}.timingRow meter{width:100%}#latency button{font-size:12px;padding:4px 9px;margin-top:6px}#latency{background:#f5f9f7}#speed{color:#395f55;font-size:13px}</style>
+<main><header><strong>〽 VoxDesk</strong><small><span id="mode">Connecting…</span> · Fictional orders</small></header>
+<section><h1>Order support</h1><small>1042 · Headphones &nbsp; / &nbsp; 2085 · Keyboard<br>Track an order or ask about returns, refunds, shipping and warranty. Use fictional details only.</small>
+<nav><label>Reply in <select id="language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option></select></label>
+<label>Mic <select id="locale"><option value="en-IN">English (India)</option><option value="hi-IN">हिन्दी</option></select></label></nav>
+<section id="callbar" hidden><button id="call">Start voice call</button> <strong id="callstate" role="status">Ready</strong>
+<div>LiveKit · Spoken turns go to Groq for transcription. Use fictional data.</div></section>
+<label id="speed" hidden><input type="checkbox" id="fast" checked style="min-width:auto"> Direct lookup for simple tracking requests</label>
+<details id="latency" hidden></details>
+<div id="log" role="log"><p>Hi! Ask me about an order or try “Can I return opened headphones?”</p></div>
+<div id="approval" hidden>
+<input id="detail" maxlength="200" aria-label="Demo details" style="width:100%">
+<nav><button id="approve" style="background:#10584d;color:white">Confirm</button><button id="decline">Decline</button><small>Expires in 5 min</small></nav></div>
+<form><input aria-label="Message" placeholder="Where is order 1042?" required maxlength="300"><button>Send</button></form>
+<nav><button id="reset">New chat</button><small id="order"></small></nav><nav><button id="mic">Dictate once</button><label><input type="checkbox" id="voice" style="min-width:auto"> Read replies aloud</label><button id="stop">Stop audio</button></nav>
+<small id="status" role="status"></small></section>
+<footer>In AI mode, each submitted message goes to Groq to choose a tool. Policy answers also send relevant demo excerpts to Groq. Confirmation form details stay in local SQLite. Voice input may send audio to your browser’s speech service. Use sample data only. You can always type.</footer></main>
+<script>
+const get=id=>document.getElementById(id), form=document.querySelector('form'), field=form.querySelector('input'), mic=get('mic'), info=get('status')
+fetch('/mode').then(r=>r.text()).then(mode=>get('mode').textContent=mode)
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition
+function line(text,user=false){
+ const p=document.createElement('p');p.textContent=text;if(user)p.className='you'
+ get('log').append(p);p.scrollIntoView({block:'nearest'})
+}
+if(!Speech){mic.disabled=true;info.textContent='Voice input unavailable here. Try Chrome or type.'}
+if(!window.speechSynthesis)get('voice').disabled=true
+get('stop').onclick=()=>window.speechSynthesis?.cancel()
+mic.onclick=()=>{
+ get('stop').click()
+ const rec=new Speech();rec.lang=get('locale').value;mic.disabled=true;info.textContent='Listening…'
+ rec.onresult=e=>{field.value=e.results[0][0].transcript;info.textContent='Check the transcript, then press Send.'}
+ rec.onerror=()=>info.textContent='Could not hear you. Check microphone access or type.'
+ rec.onend=()=>{mic.disabled=false;if(info.textContent==='Listening…')info.textContent='Try again or type.'}
+ rec.start()
+}
+let token=null
+function decide(word){
+ field.value=word
+ form.requestSubmit()
+}
+get('approve').onclick=()=>decide('confirm')
+get('decline').onclick=()=>decide('decline')
+let order=null,lastLanguage='en'
+get('language').onchange=()=>{get('locale').value=get('language').value==='hi'?'hi-IN':'en-IN'}
+get('reset').onclick=()=>{get('stop').click();location.reload()}
+form.onsubmit=async e=>{
+ e.preventDefault();const message=field.value.trim();if(!message||form.querySelector('button').disabled)return
+ const detail=get('detail')
+ if(token&&!detail.hidden&&!detail.value.trim()&&/^(confirm|yes|haan|हाँ|हां)$/i.test(message)){
+   info.textContent='Enter the requested demo details first.';detail.focus();return
+ }
+ get('approval').hidden=true
+ form.querySelector('button').disabled=true;line(message,true);field.value='';info.textContent='';get('stop').click()
+ try{
+ const response=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,order,token,detail:detail.value,language:get('language').value,lastLanguage})})
+ if(!response.ok)throw Error()
+ renderReply(await response.json(),true)
+ }catch{token=null;info.textContent='Request failed. Check that the Python server is running.'}
+ finally{form.querySelector('button').disabled=false;field.focus()}
+}
+function renderReply(data,read){
+ const detail=get('detail')
+ const {reply,mode,order:next,language,token:pending,action,sources=[]}=data
+ token=pending||null
+ detail.value=''
+ if(token){
+   get('approval').hidden=false
+   detail.hidden=action==='cancel_order'
+   detail.placeholder=action==='change_address'?'New fictional address':'Describe the demo issue'
+   get('approve').textContent=language==='hi'?'पुष्टि करें':'Confirm'
+   get('decline').textContent=language==='hi'?'नहीं':'Decline'
+ }
+ lastLanguage=language||"en"
+ order=next||null
+ get('order').textContent=order?'Current order · '+order:''
+ get('mode').textContent=mode;line(reply)
+ for(const source of sources){
+   const card=document.createElement('details')
+   const label=document.createElement('summary')
+   label.textContent='Demo policy · '+source.file.replace('.md','')+' / '+source.heading
+   card.append(label,document.createTextNode(source.text))
+   get('log').append(card)
+   get('log').scrollTop=get('log').scrollHeight
+ }
+ if(read&&get('voice').checked){
+   const audio=new SpeechSynthesisUtterance(reply)
+   audio.lang=lastLanguage==='hi'?'hi-IN':'en-IN'
+   speechSynthesis.speak(audio)
+ }
+ }
+</script><script src="/livekit.js"></script><script src="/call.js"></script></html>

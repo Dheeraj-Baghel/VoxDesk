@@ -1,0 +1,83 @@
+@import "tailwindcss";
+@theme {
+  --color-ink: #181a32;
+  --color-muted: #676d85;
+  --color-violet: #6949ed;
+}
+body {
+  background: #f5f6fb;
+  color: #181a32;
+  font:
+    500 14px/1.55 "Manrope Variable",
+    sans-serif;
+}
+button,
+summary,
+select {
+  cursor: pointer;
+}
+button:disabled,
+select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+button {
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+:focus-visible {
+  outline: 3px solid #a99afd;
+  outline-offset: 3px;
+}
+.card {
+  @apply rounded-[20px] border border-[#e4e5ef] bg-white shadow-[0_3px_8px_#25235004];
+}
+.row {
+  @apply flex items-center gap-2;
+}
+.title {
+  @apply flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight;
+}
+.pill {
+  @apply inline-flex items-center gap-2 rounded-full border border-[#e2e3ee] bg-white px-3 py-2 text-xs font-bold text-[#484963] hover:bg-[#f3f1ff];
+}
+select {
+  @apply mt-1.5 w-full rounded-xl border border-[#e1e3ed] bg-[#fafafe] p-2.5 text-[13px] font-bold text-ink;
+}
+.hero {
+  background:
+    radial-gradient(ellipse at 77% 110%, #6437b3, transparent 51%),
+    linear-gradient(105deg, #151432, #241958 68%, #24154c);
+}
+@media (max-width: 600px) {
+  .hero svg.art {
+    opacity: 0.55;
+  }
+}
+.switch {
+  appearance: none;
+  background: #d8dbe8;
+  width: 36px;
+  height: 21px;
+  border-radius: 30px;
+  cursor: pointer;
+  padding: 3px;
+}
+.switch:checked {
+  background: #6949ed;
+}
+.switch:before {
+  content: "";
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: white;
+  border-radius: 50%;
+}
+.switch:checked:before {
+  transform: translateX(15px);
+}

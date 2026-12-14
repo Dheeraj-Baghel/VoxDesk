@@ -1,0 +1,9 @@
+groq==1.7.0
+python-dotenv==1.2.4
+numpy==2.5.5
+onnxruntime==1.32.0
+tokenizers==0.23.3
+livekit==1.2.1
+livekit-api==2.0.1
+livekit-plugins-silero==1.9.2
+livekit-agents==1.9.2
